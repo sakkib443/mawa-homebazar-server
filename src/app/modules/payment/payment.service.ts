@@ -44,6 +44,15 @@ const isNagadConfigured = (): boolean =>
 const isRocketConfigured = (): boolean =>
     Boolean(config.rocket.merchant_id && config.rocket.api_key && config.rocket.live);
 
+// SECURITY: the dev-simulation gateway lets the browser mark an order paid with
+// no money moving. It must never be reachable in production. Allowed only when
+// NODE_ENV is explicitly "development", or PAYMENT_SIMULATION=true outside production.
+const isSimulationAllowed = (): boolean => {
+    const env = process.env.NODE_ENV;
+    if (env === 'production') return false;
+    return env === 'development' || process.env.PAYMENT_SIMULATION === 'true';
+};
+
 const backendUrl = (): string => config.payment.backend_url.replace(/\/+$/, '');
 const frontendUrl = (): string => config.payment.frontend_url.replace(/\/+$/, '');
 
@@ -99,6 +108,9 @@ const applyOrderOutcome = async (
             createdAt: new Date(),
         } as any);
     } else if (outcome === 'failed') {
+        // A late fail/cancel callback (e.g. from an older retry) must never
+        // downgrade an order that has already been paid.
+        if (order.paymentStatus === 'paid') return;
         order.paymentStatus = 'failed';
         order.timeline.push({
             status: 'payment_failed',
@@ -302,6 +314,18 @@ const initPayment = async ({
         throw new AppError(400, 'COD orders do not require gateway payment.');
     }
 
+    if (order.paymentStatus === 'paid') {
+        throw new AppError(400, 'This order is already paid.');
+    }
+    if (order.status === 'cancelled') {
+        throw new AppError(400, 'This order has been cancelled.');
+    }
+
+    const provider = gatewayProviders[method as GatewayMethod];
+    if (!(provider && provider.isConfigured()) && !isSimulationAllowed()) {
+        throw new AppError(503, 'This payment method is not available right now. Please choose another method.');
+    }
+
     const amount = order.total;
 
     const txn = await Transaction.create({
@@ -320,7 +344,6 @@ const initPayment = async ({
         // One code path for every gateway: if the provider is configured, use
         // the real session; otherwise fall back to dev-simulation. New gateways
         // (Nagad/Rocket/…) plug in via the registry with zero changes here.
-        const provider = gatewayProviders[method as GatewayMethod];
         if (provider && provider.isConfigured()) {
             txn.gateway = method;
             txn.status = 'pending';
@@ -386,9 +409,16 @@ const handleSslcommerzCallback = async (
         return { transactionId: tranId, status: 'cancelled' };
     }
 
-    // success or ipn → validate val_id with SSLCommerz when configured.
-    let valid = true;
-    if (isSslcommerzConfigured() && payload.val_id) {
+    // success or ipn → ALWAYS validate val_id server-to-server with SSLCommerz.
+    // SECURITY: a browser can hit this URL directly, so nothing in `payload` is
+    // trusted. No config / no val_id / mismatch → not paid.
+    let valid = false;
+    if (
+        txn.gateway === 'sslcommerz' &&
+        isSslcommerzConfigured() &&
+        typeof payload.val_id === 'string' &&
+        payload.val_id
+    ) {
         const validateUrl =
             `${sslcommerzApiBase()}/validator/api/validationserverAPI.php` +
             `?val_id=${encodeURIComponent(payload.val_id)}` +
@@ -396,7 +426,14 @@ const handleSslcommerzCallback = async (
             `&store_passwd=${encodeURIComponent(config.sslcommerz.store_passwd)}` +
             `&format=json`;
         const data = await safeFetchJson(validateUrl);
-        valid = Boolean(data && (data.status === 'VALID' || data.status === 'VALIDATED'));
+        const statusOk = Boolean(data && (data.status === 'VALID' || data.status === 'VALIDATED'));
+        // The validated payment must belong to THIS transaction and cover its full amount
+        // — otherwise a val_id from a different (cheaper) payment could be replayed.
+        const tranMatches = Boolean(data && String(data.tran_id) === String(txn._id));
+        const currencyOk = Boolean(data && (data.currency_type || data.currency || 'BDT') === 'BDT');
+        const paidAmount = Number(data && (data.currency_amount ?? data.amount));
+        const amountOk = Number.isFinite(paidAmount) && paidAmount + 0.01 >= Number(txn.amount);
+        valid = statusOk && tranMatches && currencyOk && amountOk;
     }
 
     if (valid) {
@@ -406,6 +443,12 @@ const handleSslcommerzCallback = async (
         await txn.save();
         await applyOrderOutcome(txn, 'paid');
         return { transactionId: tranId, status: 'success' };
+    }
+
+    // A forged/unverifiable callback (no val_id) must not change anything —
+    // otherwise anyone could flip a customer's pending order to "failed".
+    if (!payload.val_id) {
+        return { transactionId: tranId, status: 'failed' };
     }
 
     txn.status = 'failed';
@@ -485,6 +528,10 @@ const confirmSimulated = async (
     }
     const txn = await Transaction.findById(transactionId);
     if (!txn) throw new AppError(404, 'Transaction not found.');
+
+    if (!isSimulationAllowed()) {
+        throw new AppError(403, 'Payment simulation is disabled.');
+    }
 
     if (txn.gateway !== 'dev-simulation') {
         throw new AppError(400, 'This transaction is not a simulated payment.');

@@ -7,12 +7,14 @@ import config from '../../config';
 
 /**
  * Build a `dev` payload that exposes verify/reset links + OTP so the flow is
- * testable without SMTP. Returns undefined when email IS configured, so dev
- * secrets are never leaked in production.
+ * testable without SMTP. Returns undefined when email IS configured.
+ * SECURITY: only ever in explicit local development — never in production,
+ * even if SMTP is missing (otherwise anyone could reset any account's password).
  */
 const devPayload = (
     fields: { verifyLink?: string; otp?: string; resetLink?: string }
 ): { dev: typeof fields } | undefined => {
+    if (process.env.NODE_ENV !== 'development') return undefined;
     if (isEmailConfigured()) return undefined;
     return { dev: fields };
 };

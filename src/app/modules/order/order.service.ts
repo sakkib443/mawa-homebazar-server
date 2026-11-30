@@ -455,12 +455,20 @@ const OrderService = {
                 isEmailVerified: false,
             });
             isNewUser = true;
+        } else if (!['user', 'retailer'].includes(user.role)) {
+            // Never let an unauthenticated request act on a staff/partner account.
+            throw new AppError(409, 'An account already exists with this phone or email. Please log in to place your order.');
         }
 
         // Now create order using the existing createOrder method
         const order = await this.createOrder(user._id!.toString(), payload);
 
-        // Generate token for auto-login
+        // SECURITY: only auto-login a brand-new account this request just created.
+        // Knowing someone's phone/email must never yield a token for their existing account.
+        if (!isNewUser) {
+            return { order, user: null, accessToken: null, isNewUser };
+        }
+
         const jwt = require('jsonwebtoken');
         const appConfig = require('../../config').default;
         const accessToken = jwt.sign(

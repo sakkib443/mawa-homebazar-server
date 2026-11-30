@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import OrderService from './order.service';
+import OrderManageService from './order.manage.service';
 
 const OrderController = {
     getAll: catchAsync(async (req: Request, res: Response) => {
@@ -46,6 +47,24 @@ const OrderController = {
         sendResponse(res, { statusCode: 200, success: true, message: 'Order tracking updated', data: order });
     }),
 
+    // Edit / delete — admin, dealer (own area) and company (own products)
+    manageEdit: catchAsync(async (req: Request, res: Response) => {
+        const order = await OrderManageService.editOrder(
+            { userId: req.user!.userId, role: req.user!.role },
+            req.params.id,
+            req.body || {},
+        );
+        sendResponse(res, { statusCode: 200, success: true, message: 'Order updated', data: order });
+    }),
+
+    manageDelete: catchAsync(async (req: Request, res: Response) => {
+        const data = await OrderManageService.deleteOrder(
+            { userId: req.user!.userId, role: req.user!.role },
+            req.params.id,
+        );
+        sendResponse(res, { statusCode: 200, success: true, message: 'Order deleted', data });
+    }),
+
     // Public order tracking (no auth)
     trackOrder: catchAsync(async (req: Request, res: Response) => {
         const data = await OrderService.trackOrder(req.params.orderId);
@@ -66,7 +85,7 @@ const OrderController = {
         const result = await OrderService.createGuestOrder(req.body);
         const message = result.isNewUser
             ? 'Order placed successfully! An account has been created for you. Your phone number is your password.'
-            : 'Order placed successfully!';
+            : 'Order placed successfully! An account already exists with this phone/email — log in to track your order.';
         sendResponse(res, { statusCode: 201, success: true, message, data: result });
     }),
 };

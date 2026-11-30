@@ -152,8 +152,16 @@ const orderSchema = new Schema(
 // Auto-generate order ID
 orderSchema.pre('save', async function (next) {
     if (!this.orderId) {
-        const count = await (this.constructor as any).countDocuments();
-        this.orderId = `ABM-${String(count + 1).padStart(4, '0')}`;
+        // Next number = highest existing ABM-#### + 1. (Using countDocuments()
+        // would re-issue an existing id as soon as any order is deleted.)
+        const [last] = await (this.constructor as any).aggregate([
+            { $match: { orderId: { $regex: /^ABM-\d+$/ } } },
+            { $project: { n: { $toInt: { $substrCP: ['$orderId', 4, 20] } } } },
+            { $sort: { n: -1 } },
+            { $limit: 1 },
+        ]);
+        const next = (last?.n || 0) + 1;
+        this.orderId = `ABM-${String(next).padStart(4, '0')}`;
     }
     next();
 });

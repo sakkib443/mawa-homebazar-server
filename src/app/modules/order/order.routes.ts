@@ -40,6 +40,10 @@ router.patch('/company/:id/status', authMiddleware, authorizeRoles('company'), O
 
 router.get('/retailer/my', authMiddleware, authorizeRoles('retailer'), OrderPartnerController.getRetailerOrders);
 
+// ── Edit / delete (admin: all · dealer: own area · company: own products) ──
+router.patch('/manage/:id', authMiddleware, authorizeRoles('admin', 'dealer', 'company'), OrderController.manageEdit);
+router.delete('/manage/:id', authMiddleware, authorizeRoles('admin', 'dealer', 'company'), OrderController.manageDelete);
+
 // ── Legacy/general ───────────────────────────────
 router.get('/:id', authMiddleware, OrderController.getById);
 
