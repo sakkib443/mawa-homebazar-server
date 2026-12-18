@@ -1,11 +1,12 @@
 import cors from 'cors';
 import express, { Application, Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
-import path from 'path';
 
 import globalErrorHandler from './app/middlewares/globalErrorHandler';
 import notFoundHandler from './app/middlewares/notFoundHandler';
 import config from './app/config';
+import { imageResizer } from './app/middlewares/imageResizer';
+import { UPLOAD_DIR } from './app/utils/cloudinary';
 
 // ── Route Imports ────────────────────────────────────────────────
 import { AuthRoutes } from './app/modules/auth/auth.routes';
@@ -66,12 +67,17 @@ app.use(cors({
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
+    // Let browsers remember the preflight answer instead of sending an extra
+    // OPTIONS round trip before every signed-in request.
+    maxAge: 86400,
 }));
 
 // ── Static: locally-stored image uploads ─────────────────────────
 // Serves files written by disk storage (when Cloudinary isn't configured).
 // e.g. GET /uploads/product_123.jpg
-app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
+// ?w=<px> returns a small WebP copy instead of the multi-MB original.
+// File names are unique per upload, so browsers may keep them for a long time.
+app.use('/uploads', imageResizer, express.static(UPLOAD_DIR, { maxAge: '30d' }));
 
 // ── Health Check ─────────────────────────────────────────────────
 app.get('/', (req: Request, res: Response) => {
