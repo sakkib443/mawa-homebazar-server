@@ -22,5 +22,4 @@ temp_interactive_push.bat
 .gitignore
 
 # local environment files
-.env
-.env.local
+config.bat

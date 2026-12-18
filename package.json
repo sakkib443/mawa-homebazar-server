@@ -4,10 +4,10 @@
   "description": "Mawa Homebazar BD - multi-category e-commerce marketplace backend API",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
-    "start:prod": "node index.js",
-    "start:dev": "ts-node-dev --respawn --transpile-only src/server.ts",
-    "build": "tsc",
+    "start": "node init && node index.js",
+    "start:prod": "node init && node index.js",
+    "start:dev": "node init && ts-node-dev --respawn --transpile-only src/server.ts",
+    "build": "node init && tsc",
     "lint": "eslint src --ignore-path .eslintignore --ext .ts",
     "lint:fix": "npx eslint src --fix",
     "prettier:fix": "npx prettier --write src"
@@ -48,6 +48,7 @@
     "multer-storage-cloudinary": "^4.0.0",
     "nodemailer": "^7.0.12",
     "pdfkit": "^0.19.1",
+    "sharp": "^0.34.5",
     "slugify": "^1.6.6",
     "socket.io": "^4.8.3",
     "typescript": "^5.2.2",
