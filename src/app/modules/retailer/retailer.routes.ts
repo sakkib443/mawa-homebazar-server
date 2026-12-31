@@ -4,6 +4,7 @@ import { authMiddleware, authorizeRoles } from '../../middlewares/auth';
 import validateRequest from '../../middlewares/validateRequest';
 import {
     applyRetailerValidation,
+    adminCreateRetailerValidation,
     updateMyRetailerValidation,
     adminUpdateRetailerValidation,
     rejectRetailerValidation,
@@ -28,6 +29,13 @@ router.get(
 
 // ── Admin ────────────────────────────────────────
 // Declared after '/me' and '/by-upazila' so those are not swallowed by '/:id'.
+router.post(
+    '/',
+    authMiddleware,
+    authorizeRoles('admin'),
+    validateRequest(adminCreateRetailerValidation),
+    RetailerController.adminCreate
+);
 router.get('/', authMiddleware, authorizeRoles('admin'), RetailerController.getAll);
 router.get('/:id', authMiddleware, authorizeRoles('admin'), RetailerController.getById);
 router.patch('/:id/approve', authMiddleware, authorizeRoles('admin'), RetailerController.approve);

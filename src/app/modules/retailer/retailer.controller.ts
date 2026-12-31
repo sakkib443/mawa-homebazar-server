@@ -36,6 +36,12 @@ const RetailerController = {
         sendResponse(res, { statusCode: 200, success: true, message: 'Retailers fetched', data: retailers });
     }),
 
+    // POST /api/retailers — admin creates a shop + its owner login account
+    adminCreate: catchAsync(async (req: Request, res: Response) => {
+        const retailer = await RetailerService.adminCreate(req.body, req.user.userId);
+        sendResponse(res, { statusCode: 201, success: true, message: 'Retailer created', data: retailer });
+    }),
+
     getAll: catchAsync(async (req: Request, res: Response) => {
         const { retailers, meta } = await RetailerService.getAll(req.query);
         sendResponse(res, { statusCode: 200, success: true, message: 'Retailers fetched', data: retailers, meta });

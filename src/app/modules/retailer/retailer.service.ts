@@ -69,6 +69,54 @@ const RetailerService = {
         return retailer;
     },
 
+    /**
+     * The admin adds a shop directly: one call creates the owner's login account
+     * and an already-approved profile. If the profile fails, the account is
+     * removed again so the email is free for another try.
+     */
+    async adminCreate(payload: any, adminId: string) {
+        const { ownerFirstName, ownerLastName, ownerEmail, ownerPhone, ownerPassword, creditLimit } = payload;
+
+        const email = String(ownerEmail).toLowerCase().trim();
+        if (await User.isUserExists(email)) {
+            throw new AppError(400, 'An account already exists with this email.');
+        }
+        if (ownerPhone) {
+            const phoneTaken = await User.findOne({ phone: String(ownerPhone).trim() }).select('_id');
+            if (phoneTaken) throw new AppError(400, 'This phone number is already registered.');
+        }
+
+        const territory = await resolveTerritory(payload.upazila);
+
+        const user = await User.create({
+            firstName: ownerFirstName,
+            lastName: ownerLastName || '.',
+            email,
+            phone: ownerPhone ? String(ownerPhone).trim() : '',
+            password: ownerPassword,
+            visiblePassword: ownerPassword, // admin-readable copy for the partner panel
+            role: 'retailer',
+            status: 'active',
+            isEmailVerified: true,
+        });
+
+        try {
+            return await Retailer.create({
+                ...pick(payload, SELF_WRITABLE),
+                ...territory,
+                ownerName: [ownerFirstName, ownerLastName].filter(Boolean).join(' '),
+                user: user._id,
+                status: 'approved',
+                approvedBy: adminId,
+                approvedAt: new Date(),
+                ...(creditLimit !== undefined ? { creditLimit } : {}),
+            });
+        } catch (err) {
+            await User.findByIdAndDelete(user._id);
+            throw err;
+        }
+    },
+
     async getMe(userId: string) {
         const retailer = await Retailer.findOne({ user: userId }).populate(POPULATE_GEO);
         if (!retailer) throw new AppError(404, 'You have not applied as a retailer yet.');
